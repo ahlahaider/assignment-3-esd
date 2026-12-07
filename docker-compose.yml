@@ -1,0 +1,99 @@
+# fixed project name, so the scaled containers are always called
+# a3-app-1 (A), a3-app-2 (B) and a3-app-3 (C). envoy and prometheus use these names.
+name: a3
+
+services:
+  # the ticket booking app (http + grpc in one process), scaled to 3 replicas.
+  # no ports are published: clients go through envoy, prometheus scrapes each
+  # replica directly on the docker network
+  app:
+    build: ./app
+    deploy:
+      replicas: 3
+    environment:
+      - DB_PATH=/data/tickets.db
+      - HTTP_CHAOS=1    # testing only: turns on the /chaos/* endpoints
+      - GRPC_CHAOS=1    # testing only: allows x-simulate-delay-ms metadata
+    # all replicas open the same sqlite file in this volume = one shared source of truth
+    volumes:
+      - ticket-data:/data
+    restart: always
+
+  # the load balancer. ENVOY_CONFIG picks the config file from envoy/:
+  #   ENVOY_CONFIG=a-only (default) -> envoy/envoy-a-only.yaml
+  envoy:
+    image: envoyproxy/envoy:v1.31.2
+    volumes:
+      - ./envoy/envoy-${ENVOY_CONFIG:-a-only}.yaml:/etc/envoy/envoy.yaml:ro
+    ports:
+      - "10000:10000"   # http
+      - "10001:10001"   # grpc
+      - "9901:9901"     # envoy admin + metrics
+    depends_on:
+      - app
+    restart: always
+
+  prometheus:
+    image: prom/prometheus:v2.48.0
+    volumes:
+      - ./telemetry/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
+    ports:
+      - "9090:9090"
+    restart: always
+
+  grafana:
+    image: grafana/grafana:10.4.2
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_USERS_ALLOW_SIGN_UP=false
+      # view-only access without login (local stack), so dashboards can be
+      # opened and screenshotted directly; editing still needs admin
+      - GF_AUTH_ANONYMOUS_ENABLED=true
+      - GF_AUTH_ANONYMOUS_ORG_ROLE=Viewer
+    volumes:
+      - ./telemetry/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources
+      - ./telemetry/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards
+      - ./telemetry/grafana/dashboards:/var/lib/grafana/dashboards
+    depends_on:
+      - prometheus
+    restart: always
+
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.11.0
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - ES_JAVA_OPTS=-Xms512m -Xmx512m
+    volumes:
+      - elasticsearch-data:/usr/share/elasticsearch/data
+    ports:
+      - "9200:9200"
+    restart: always
+
+  kibana:
+    image: docker.elastic.co/kibana/kibana:8.11.0
+    environment:
+      - ELASTICSEARCH_HOSTS=http://elasticsearch:9200
+    ports:
+      - "5601:5601"
+    depends_on:
+      - elasticsearch
+    restart: always
+
+  filebeat:
+    image: docker.elastic.co/beats/filebeat:8.11.0
+    user: root
+    command: ["filebeat", "-e", "--strict.perms=false"]
+    volumes:
+      - ./telemetry/filebeat/filebeat.yml:/usr/share/filebeat/filebeat.yml:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    depends_on:
+      - elasticsearch
+    restart: always
+
+volumes:
+  elasticsearch-data:
+  ticket-data:

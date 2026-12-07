@@ -1,0 +1,149 @@
+# envoy-a-only.yaml  (part a / part b baseline)
+# envoy sends ALL http and grpc traffic to replica A (a3-app-1).
+# B (a3-app-2) and C (a3-app-3) are running but are not in any cluster yet.
+#
+#   clients -> :10000 (http)  -> cluster http_replicas -> A:8000
+#   clients -> :10001 (grpc)  -> cluster grpc_replicas -> A:50051
+#   prometheus -> :9901/stats/prometheus (envoy's own metrics)
+
+admin:
+  address:
+    socket_address: { address: 0.0.0.0, port_value: 9901 }
+
+static_resources:
+  listeners:
+
+  # ---------------- http listener ----------------
+  - name: http_listener
+    address:
+      socket_address: { address: 0.0.0.0, port_value: 10000 }
+    filter_chains:
+    - filters:
+      - name: envoy.filters.network.http_connection_manager
+        typed_config:
+          "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+          stat_prefix: http_ingress
+          codec_type: AUTO
+          # add the real client ip to X-Forwarded-For (the app's rate limiter reads it)
+          use_remote_address: true
+          # envoy creates an x-request-id when the caller sent none, and passes it
+          # to the replica. "preserve" keeps the caller's own id if it sent one.
+          preserve_external_request_id: true
+          route_config:
+            virtual_hosts:
+            - name: app
+              domains: ["*"]
+              routes:
+              - match: { prefix: "/" }
+                route: { cluster: http_replicas }
+          http_filters:
+          - name: envoy.filters.http.router
+            typed_config:
+              "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
+          # one json line per request on stdout -> filebeat -> elasticsearch
+          access_log:
+          - name: envoy.access_loggers.stdout
+            typed_config:
+              "@type": type.googleapis.com/envoy.extensions.access_loggers.stream.v3.StdoutAccessLog
+              log_format:
+                json_format:
+                  time: "%START_TIME%"
+                  service_name: "envoy"
+                  message: "Envoy access log"
+                  api: "http"
+                  request_id: "%REQ(X-REQUEST-ID)%"
+                  method: "%REQ(:METHOD)%"
+                  path: "%REQ(:PATH)%"
+                  response_code: "%RESPONSE_CODE%"
+                  response_flags: "%RESPONSE_FLAGS%"
+                  envoy_duration_ms: "%DURATION%"
+                  upstream_cluster: "%UPSTREAM_CLUSTER%"
+                  upstream_host: "%UPSTREAM_HOST%"     # ip:port of the selected replica
+                  replica: "%RESP(X-REPLICA)%"         # A/B/C, sent back by the replica
+
+  # ---------------- grpc listener ----------------
+  # codec HTTP2 (not plain tcp): envoy reads every grpc call as its own http/2
+  # request, so it can choose a replica PER CALL, not once per connection
+  - name: grpc_listener
+    address:
+      socket_address: { address: 0.0.0.0, port_value: 10001 }
+    filter_chains:
+    - filters:
+      - name: envoy.filters.network.http_connection_manager
+        typed_config:
+          "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+          stat_prefix: grpc_ingress
+          codec_type: HTTP2
+          use_remote_address: true
+          preserve_external_request_id: true
+          route_config:
+            virtual_hosts:
+            - name: app
+              domains: ["*"]
+              routes:
+              - match: { prefix: "/" }
+                route: { cluster: grpc_replicas }
+          http_filters:
+          - name: envoy.filters.http.router
+            typed_config:
+              "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
+          access_log:
+          - name: envoy.access_loggers.stdout
+            typed_config:
+              "@type": type.googleapis.com/envoy.extensions.access_loggers.stream.v3.StdoutAccessLog
+              log_format:
+                json_format:
+                  time: "%START_TIME%"
+                  service_name: "envoy"
+                  message: "Envoy access log"
+                  api: "grpc"
+                  request_id: "%REQ(X-REQUEST-ID)%"
+                  path: "%REQ(:PATH)%"                 # /booking.v1.BookingService/GetEvent
+                  response_code: "%RESPONSE_CODE%"
+                  grpc_status: "%GRPC_STATUS%"
+                  response_flags: "%RESPONSE_FLAGS%"
+                  envoy_duration_ms: "%DURATION%"
+                  upstream_cluster: "%UPSTREAM_CLUSTER%"
+                  upstream_host: "%UPSTREAM_HOST%"
+                  replica: "%RESP(X-REPLICA)%"
+
+  clusters:
+
+  # ---------------- http destinations ----------------
+  - name: http_replicas
+    type: STRICT_DNS            # look up the container names in docker's dns
+    dns_lookup_family: V4_ONLY
+    connect_timeout: 1s
+    lb_policy: ROUND_ROBIN      # only one destination for now, so A gets everything
+    # envoy's default limits (1024) are raised so envoy's circuit breaker never
+    # trips during tests (the brief asks for no circuit breakers). there is no
+    # retry_policy on the routes, so envoy does not retry either.
+    circuit_breakers:
+      thresholds:
+      - { max_connections: 100000, max_pending_requests: 100000, max_requests: 100000 }
+    load_assignment:
+      cluster_name: http_replicas
+      endpoints:
+      - lb_endpoints:
+        - endpoint: { address: { socket_address: { address: a3-app-1, port_value: 8000 } } }   # A
+
+  # ---------------- grpc destinations ----------------
+  - name: grpc_replicas
+    type: STRICT_DNS
+    dns_lookup_family: V4_ONLY
+    connect_timeout: 1s
+    lb_policy: ROUND_ROBIN
+    circuit_breakers:
+      thresholds:
+      - { max_connections: 100000, max_pending_requests: 100000, max_requests: 100000 }
+    # grpc needs http/2 between envoy and the replica too
+    typed_extension_protocol_options:
+      envoy.extensions.upstreams.http.v3.HttpProtocolOptions:
+        "@type": type.googleapis.com/envoy.extensions.upstreams.http.v3.HttpProtocolOptions
+        explicit_http_config:
+          http2_protocol_options: {}
+    load_assignment:
+      cluster_name: grpc_replicas
+      endpoints:
+      - lb_endpoints:
+        - endpoint: { address: { socket_address: { address: a3-app-1, port_value: 50051 } } }  # A
