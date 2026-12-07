@@ -45,7 +45,7 @@ scripts/
   failover_test.py          # part d3: stop / start B during a load test, record the timeline
 telemetry/                  # prometheus, grafana (dashboard a3-load-balancing.json), filebeat config
 report/
-  ESD_Assignment3_Report.docx  # the report
+  Assignment3-Report.pdf       # the report
   diagrams/, screenshots/, evidence/   # figures and raw outputs (evidence/runs/*.json = loadgen results)
 ```
 

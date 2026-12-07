@@ -20,3 +20,6 @@ venv/
 
 # report build script and its node_modules (not part of the submission)
 report/_build/
+
+# report source: kept locally, the pdf is submitted
+report/*.docx
