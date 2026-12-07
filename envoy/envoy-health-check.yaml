@@ -1,0 +1,191 @@
+# envoy-health-check.yaml  (part d, experiment 3)
+# same as envoy-round-robin.yaml, plus ACTIVE health checks on both clusters:
+#   http cluster: GET /health on port 8000 must answer 200
+#   grpc cluster: standard grpc health check (grpc.health.v1.Health/Check) on port 50051
+# settings (the same for both):
+#   interval 2s            one check per replica every 2 s
+#   timeout 1s             no answer within 1 s = failed check
+#   unhealthy_threshold 2  2 failed checks in a row -> replica removed from the rotation
+#   healthy_threshold 2    2 passed checks in a row -> replica back in the rotation
+# so a dead replica should be removed after 2 failed checks (about 3-5 s).
+# docker dns also matters (dns_refresh_rate 5s): when B is stopped its name stops
+# resolving, and once B has failed its checks envoy drops it from the cluster.
+# when B restarts, the next dns lookup adds it again as a NEW host; envoy checks
+# a new host at once and one passed check is enough for it (healthy_threshold
+# applies to a known host that was failing, not to a host that was just added).
+# health-check events (eject / add back) are written to stdout as json lines.
+
+admin:
+  address:
+    socket_address: { address: 0.0.0.0, port_value: 9901 }
+
+static_resources:
+  listeners:
+
+  # ---------------- http listener ----------------
+  - name: http_listener
+    address:
+      socket_address: { address: 0.0.0.0, port_value: 10000 }
+    filter_chains:
+    - filters:
+      - name: envoy.filters.network.http_connection_manager
+        typed_config:
+          "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+          stat_prefix: http_ingress
+          codec_type: AUTO
+          # add the real client ip to X-Forwarded-For (the app's rate limiter reads it)
+          use_remote_address: true
+          # envoy creates an x-request-id when the caller sent none, and passes it
+          # to the replica. "preserve" keeps the caller's own id if it sent one.
+          preserve_external_request_id: true
+          route_config:
+            virtual_hosts:
+            - name: app
+              domains: ["*"]
+              routes:
+              - match: { prefix: "/" }
+                route: { cluster: http_replicas }
+          http_filters:
+          - name: envoy.filters.http.router
+            typed_config:
+              "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
+          # one json line per request on stdout -> filebeat -> elasticsearch
+          access_log:
+          - name: envoy.access_loggers.stdout
+            typed_config:
+              "@type": type.googleapis.com/envoy.extensions.access_loggers.stream.v3.StdoutAccessLog
+              log_format:
+                json_format:
+                  time: "%START_TIME%"
+                  service_name: "envoy"
+                  message: "Envoy access log"
+                  api: "http"
+                  request_id: "%REQ(X-REQUEST-ID)%"
+                  method: "%REQ(:METHOD)%"
+                  path: "%REQ(:PATH)%"
+                  response_code: "%RESPONSE_CODE%"
+                  response_flags: "%RESPONSE_FLAGS%"
+                  envoy_duration_ms: "%DURATION%"
+                  upstream_cluster: "%UPSTREAM_CLUSTER%"
+                  upstream_host: "%UPSTREAM_HOST%"     # ip:port of the selected replica
+                  replica: "%RESP(X-REPLICA)%"         # A/B/C, sent back by the replica
+
+  # ---------------- grpc listener ----------------
+  # codec HTTP2 (not plain tcp): envoy reads every grpc call as its own http/2
+  # request, so it can choose a replica PER CALL, not once per connection
+  - name: grpc_listener
+    address:
+      socket_address: { address: 0.0.0.0, port_value: 10001 }
+    filter_chains:
+    - filters:
+      - name: envoy.filters.network.http_connection_manager
+        typed_config:
+          "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+          stat_prefix: grpc_ingress
+          codec_type: HTTP2
+          use_remote_address: true
+          preserve_external_request_id: true
+          route_config:
+            virtual_hosts:
+            - name: app
+              domains: ["*"]
+              routes:
+              - match: { prefix: "/" }
+                route: { cluster: grpc_replicas }
+          http_filters:
+          - name: envoy.filters.http.router
+            typed_config:
+              "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
+          access_log:
+          - name: envoy.access_loggers.stdout
+            typed_config:
+              "@type": type.googleapis.com/envoy.extensions.access_loggers.stream.v3.StdoutAccessLog
+              log_format:
+                json_format:
+                  time: "%START_TIME%"
+                  service_name: "envoy"
+                  message: "Envoy access log"
+                  api: "grpc"
+                  request_id: "%REQ(X-REQUEST-ID)%"
+                  path: "%REQ(:PATH)%"                 # /booking.v1.BookingService/GetEvent
+                  response_code: "%RESPONSE_CODE%"
+                  grpc_status: "%GRPC_STATUS%"
+                  response_flags: "%RESPONSE_FLAGS%"
+                  envoy_duration_ms: "%DURATION%"
+                  upstream_cluster: "%UPSTREAM_CLUSTER%"
+                  upstream_host: "%UPSTREAM_HOST%"
+                  replica: "%RESP(X-REPLICA)%"
+
+  clusters:
+
+  # ---------------- http destinations ----------------
+  - name: http_replicas
+    type: STRICT_DNS            # look up the container names in docker's dns
+    dns_lookup_family: V4_ONLY
+    # envoy looks the names up again every 5 s (this is envoy's default, written
+    # out because it matters in the failure test: a stopped container's name stops
+    # resolving, and a restarted one is found again at the next lookup)
+    dns_refresh_rate: 5s
+    connect_timeout: 1s
+    lb_policy: ROUND_ROBIN      # equal weights: A, B, C take turns
+    # envoy's default limits (1024) are raised so envoy's circuit breaker never
+    # trips during tests (the brief asks for no circuit breakers). there is no
+    # retry_policy on the routes, so envoy does not retry either.
+    circuit_breakers:
+      thresholds:
+      - { max_connections: 100000, max_pending_requests: 100000, max_requests: 100000 }
+    health_checks:
+    - timeout: 1s
+      interval: 2s
+      no_traffic_interval: 2s     # default is 60 s while a cluster has had no traffic yet
+      unhealthy_threshold: 2
+      healthy_threshold: 2
+      http_health_check: { path: /health }
+      event_logger:
+      - name: envoy.health_check.event_sink.file
+        typed_config:
+          "@type": type.googleapis.com/envoy.extensions.health_check.event_sinks.file.v3.HealthCheckEventFileSink
+          event_log_path: /dev/stdout
+    load_assignment:
+      cluster_name: http_replicas
+      endpoints:
+      - lb_endpoints:
+        - endpoint: { address: { socket_address: { address: a3-app-1, port_value: 8000 } } }   # A
+        - endpoint: { address: { socket_address: { address: a3-app-2, port_value: 8000 } } }   # B
+        - endpoint: { address: { socket_address: { address: a3-app-3, port_value: 8000 } } }   # C
+
+  # ---------------- grpc destinations ----------------
+  - name: grpc_replicas
+    type: STRICT_DNS
+    dns_lookup_family: V4_ONLY
+    dns_refresh_rate: 5s
+    connect_timeout: 1s
+    lb_policy: ROUND_ROBIN
+    circuit_breakers:
+      thresholds:
+      - { max_connections: 100000, max_pending_requests: 100000, max_requests: 100000 }
+    # grpc needs http/2 between envoy and the replica too
+    typed_extension_protocol_options:
+      envoy.extensions.upstreams.http.v3.HttpProtocolOptions:
+        "@type": type.googleapis.com/envoy.extensions.upstreams.http.v3.HttpProtocolOptions
+        explicit_http_config:
+          http2_protocol_options: {}
+    health_checks:
+    - timeout: 1s
+      interval: 2s
+      no_traffic_interval: 2s     # default is 60 s while a cluster has had no traffic yet
+      unhealthy_threshold: 2
+      healthy_threshold: 2
+      grpc_health_check: {}
+      event_logger:
+      - name: envoy.health_check.event_sink.file
+        typed_config:
+          "@type": type.googleapis.com/envoy.extensions.health_check.event_sinks.file.v3.HealthCheckEventFileSink
+          event_log_path: /dev/stdout
+    load_assignment:
+      cluster_name: grpc_replicas
+      endpoints:
+      - lb_endpoints:
+        - endpoint: { address: { socket_address: { address: a3-app-1, port_value: 50051 } } }  # A
+        - endpoint: { address: { socket_address: { address: a3-app-2, port_value: 50051 } } }  # B
+        - endpoint: { address: { socket_address: { address: a3-app-3, port_value: 50051 } } }  # C
