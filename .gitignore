@@ -1,0 +1,22 @@
+# assignment 2 is kept locally for reference only, never pushed
+assignment-2-esd/
+
+# assignment brief: kept locally for reference, not submitted
+A3.pdf
+
+# python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+
+# local sqlite files (the real database lives in a docker volume)
+*.db
+*.db-*
+
+# macos
+.DS_Store
+
+# report build script and its node_modules (not part of the submission)
+report/_build/
