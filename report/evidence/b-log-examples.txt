@@ -1,0 +1,8 @@
+# kibana / elasticsearch search: request_id:"b-baseline-003506-http-1500"  (raw log lines, replica then envoy)
+{"time": "2026-12-07T19:35:36.778480+00:00", "service_name": "ticket-app", "replica": "A", "severity": "INFO", "message": "HTTP request finished", "request_id": "b-baseline-003506-http-1500", "api": "http", "method": "GET", "path": "/events/1", "status": 200, "duration_ms": 0.91}
+{"upstream_host":"172.20.0.9:8000","message":"Envoy access log","request_id":"b-baseline-003506-http-1500","time":"2026-12-07T19:35:36.777Z","path":"/events/1","api":"http","response_code":200,"envoy_duration_ms":1,"method":"GET","response_flags":"-","replica":"A","upstream_cluster":"http_replicas","service_name":"envoy"}
+
+# kibana / elasticsearch search: request_id:"b-baseline-003506-grpc-1500"  (raw log lines, replica then envoy)
+{"time": "2026-12-07T19:35:36.796048+00:00", "service_name": "ticket-app", "replica": "A", "severity": "INFO", "message": "gRPC call finished", "request_id": "b-baseline-003506-grpc-1500", "api": "grpc", "grpc_method": "GetEvent", "grpc_code": "OK", "duration_ms": 0.54}
+{"service_name":"envoy","envoy_duration_ms":1,"replica":"A","upstream_host":"172.20.0.9:50051","upstream_cluster":"grpc_replicas","response_code":200,"api":"grpc","path":"/booking.v1.BookingService/GetEvent","grpc_status":"OK","message":"Envoy access log","request_id":"b-baseline-003506-grpc-1500","time":"2026-12-07T19:35:36.794Z","response_flags":"-"}
+

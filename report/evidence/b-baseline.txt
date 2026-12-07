@@ -1,0 +1,16 @@
+run b-baseline-003506: both, 50.0 req/s per interface for 60.0 s, timeout 2.0 s, no retries
+time (utc): 2026-12-07T19:35:06+00:00 -> 2026-12-07T19:36:06+00:00
+
+[HTTP]  target 50.0 req/s, actual 50.0 req/s
+  sent 3000   successes 3000   failures 0   error rate 0.0%
+  client p50 5.11 ms   client p95 9.79 ms
+  statuses: {'200': 3000}
+  answered by replica: {'A': 3000}   share %: {'A': 100.0}
+
+[GRPC]  target 50.0 req/s, actual 50.0 req/s
+  sent 3000   successes 3000   failures 0   error rate 0.0%
+  client p50 3.57 ms   client p95 7.78 ms
+  statuses: {'OK': 3000}
+  answered by replica: {'A': 3000}   share %: {'A': 100.0}
+
+saved /Users/ahlahaider/Documents/GitHub/assignment-3-esd/report/evidence/runs/b-baseline.json

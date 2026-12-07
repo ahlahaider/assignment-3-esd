@@ -1,0 +1,50 @@
+{
+  "run_id": "b-baseline-003506",
+  "label": "b-baseline",
+  "start_utc": "2026-12-07T19:35:06+00:00",
+  "end_utc": "2026-12-07T19:36:06+00:00",
+  "results": [
+    {
+      "interface": "http",
+      "target_rps": 50.0,
+      "actual_rps": 50.0,
+      "duration_s": 60.0,
+      "sent": 3000,
+      "successes": 3000,
+      "failures": 0,
+      "error_rate_pct": 0.0,
+      "client_p50_ms": 5.11,
+      "client_p95_ms": 9.79,
+      "statuses": {
+        "200": 3000
+      },
+      "answered_by_replica": {
+        "A": 3000
+      },
+      "share_by_replica_pct": {
+        "A": 100.0
+      }
+    },
+    {
+      "interface": "grpc",
+      "target_rps": 50.0,
+      "actual_rps": 50.0,
+      "duration_s": 60.0,
+      "sent": 3000,
+      "successes": 3000,
+      "failures": 0,
+      "error_rate_pct": 0.0,
+      "client_p50_ms": 3.57,
+      "client_p95_ms": 7.78,
+      "statuses": {
+        "OK": 3000
+      },
+      "answered_by_replica": {
+        "A": 3000
+      },
+      "share_by_replica_pct": {
+        "A": 100.0
+      }
+    }
+  ]
+}
