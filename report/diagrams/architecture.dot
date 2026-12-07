@@ -1,0 +1,51 @@
+// architecture.dot  (part a)
+// render:  dot -Tpng -Gdpi=150 report/diagrams/architecture.dot -o report/diagrams/architecture.png
+digraph A3 {
+  rankdir=TB; nodesep=0.35; ranksep=0.45;
+  fontname="Helvetica"; node [fontname="Helvetica", fontsize=11]; edge [fontname="Helvetica", fontsize=9];
+  newrank=true;
+
+  clients [shape=box, style="rounded,filled", fillcolor="#eeeeee",
+           label="Clients\nHTTP client (curl, load test)\ngRPC client (one connection)"];
+
+  envoy [shape=box, style="rounded,filled", fillcolor="#ffe8b3",
+         label="Envoy  (a3-envoy-1)\n:10000  HTTP listener\n:10001  gRPC listener (HTTP/2)\n:9901  admin + metrics\nJSON access log: replica, request_id"];
+
+  subgraph cluster_replicas {
+    label="app service scaled to 3 replicas (docker compose)\neach: HTTP :8000 + gRPC :50051 in one process";
+    style="rounded,dashed"; color="#888888"; fontsize=10; labelloc="t"; labeljust="l";
+    A [shape=box, style="rounded,filled", fillcolor="#cfe8ff",
+       label="Replica A  (a3-app-1)\nHTTP + gRPC\nrate-limit counts (memory)"];
+    B [shape=box, style="rounded,filled", fillcolor="#f2f2f2", fontcolor="#555555",
+       label="Replica B  (a3-app-2)\nrunning, no traffic yet\nrate-limit counts (memory)"];
+    C [shape=box, style="rounded,filled", fillcolor="#f2f2f2", fontcolor="#555555",
+       label="Replica C  (a3-app-3)\nrunning, no traffic yet\nrate-limit counts (memory)"];
+    { rank=same; A -> B -> C [style=invis]; }
+  }
+
+  db [shape=cylinder, style=filled, fillcolor="#d9f2d9",
+      label="SQLite  tickets.db\n(ticket-data volume, SHARED)\nevents, bookings,\nidempotency keys"];
+
+  prom [shape=box, style="rounded", label="Prometheus\nscrapes A, B, C, Envoy\ndirectly"];
+  grafana [shape=box, style="rounded", label="Grafana"];
+  filebeat [shape=box, style="rounded", label="Filebeat\nreads the logs of\nEnvoy and A, B, C"];
+  es [shape=box, style="rounded", label="Elasticsearch\n+ Kibana"];
+
+  clients -> envoy [label="HTTP / gRPC", penwidth=2];
+  envoy -> A [label="all HTTP + gRPC\n(part A config)", penwidth=2];
+  envoy -> B [style=invis];
+  envoy -> C [style=invis];
+
+  A -> db; B -> db; C -> db;
+
+  prom -> A [style=dotted, arrowhead=open, color="#666666"];
+  prom -> B [style=dotted, arrowhead=open, color="#666666"];
+  prom -> C [style=dotted, arrowhead=open, color="#666666"];
+  prom -> envoy [style=dotted, arrowhead=open, color="#666666"];
+  grafana -> prom [style=dotted, arrowhead=open, color="#666666", label="queries"];
+
+  filebeat -> es [color="#666666"];
+
+  { rank=same; envoy; prom; grafana; }
+  { rank=same; db; filebeat; es; }
+}

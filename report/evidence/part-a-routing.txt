@@ -1,0 +1,41 @@
+$ curl -i localhost:10000/events/1 -H "X-Request-ID: report-a-http"
+HTTP/1.1 200 OK
+x-request-id: report-a-http
+x-replica: A
+{"event_id":1,"name":"Rock Night","total_seats":100,"seats_left":98}
+
+$ python clients/grpc_client.py get --event-id 1 --request-id report-a-grpc
+calling GetEvent via localhost:10001  request_id=report-a-grpc
+grpc status: OK   answered by replica: A
+event_id: 1  name: "Rock Night"  total_seats: 100  seats_left: 98
+request_id echoed by server: report-a-grpc
+
+$ python clients/grpc_client.py get --event-id 99 --request-id report-a-grpc-404
+calling GetEvent via localhost:10001  request_id=report-a-grpc-404
+grpc status: NOT_FOUND   answered by replica: A
+details: event not found   error-code: EVENT_NOT_FOUND
+request_id echoed by server: report-a-grpc-404
+
+# 30 http + 30 grpc calls through envoy (one grpc connection), counted by x-replica
+{'HTTP A': 30, 'gRPC A': 30}
+
+$ curl -s localhost:9901/clusters | grep health_flags     (envoy only knows A)
+grpc_replicas::172.20.0.9:50051::health_flags::healthy
+http_replicas::172.20.0.9:8000::health_flags::healthy
+
+$ docker compose ps app
+a3-app-1  Up 2 minutes
+a3-app-2  Up 2 minutes
+a3-app-3  Up 2 minutes
+
+# prometheus targets (scraped directly, replica label added by prometheus)
+  envoy replica=- http://envoy:9901/stats/prometheus up
+  ticket-app replica=A http://a3-app-1:8000/metrics up
+  ticket-app replica=B http://a3-app-2:8000/metrics up
+  ticket-app replica=C http://a3-app-3:8000/metrics up
+
+# log lines for the two calls above: envoy access log, then the replica
+{"response_flags":"-","envoy_duration_ms":8,"time":"2026-12-07T19:12:41.832Z","response_code":200,"upstream_cluster":"http_replicas","service_name":"envoy","path":"/events/1","api":"http","request_id":"report-a-http","upstream_host":"172.20.0.9:8000","method":"GET","replica":"A"}
+{"response_flags":"-","response_code":200,"grpc_status":"OK","envoy_duration_ms":26,"service_name":"envoy","time":"2026-12-07T19:12:42.833Z","api":"grpc","upstream_cluster":"grpc_replicas","replica":"A","path":"/booking.v1.BookingService/GetEvent","request_id":"report-a-grpc","upstream_host":"172.20.0.9:50051"}
+{"time": "2026-12-07T19:12:41.840198+00:00", "service_name": "ticket-app", "replica": "A", "severity": "INFO", "message": "HTTP request finished", "request_id": "report-a-http", "api": "http", "method": "GET", "path": "/events/1", "status": 200, "duration_ms": 3.97}
+{"time": "2026-12-07T19:12:42.857606+00:00", "service_name": "ticket-app", "replica": "A", "severity": "INFO", "message": "gRPC call finished", "request_id": "report-a-grpc", "api": "grpc", "grpc_method": "GetEvent", "grpc_code": "OK", "duration_ms": 6.46}
