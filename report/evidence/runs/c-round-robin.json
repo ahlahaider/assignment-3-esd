@@ -1,0 +1,58 @@
+{
+  "run_id": "c-round-robin-015423",
+  "label": "c-round-robin",
+  "start_utc": "2026-12-07T20:54:23+00:00",
+  "end_utc": "2026-12-07T20:55:23+00:00",
+  "results": [
+    {
+      "interface": "http",
+      "target_rps": 50,
+      "actual_rps": 50.0,
+      "duration_s": 60,
+      "sent": 3000,
+      "successes": 3000,
+      "failures": 0,
+      "error_rate_pct": 0.0,
+      "client_p50_ms": 5.09,
+      "client_p95_ms": 9.83,
+      "statuses": {
+        "200": 3000
+      },
+      "answered_by_replica": {
+        "A": 1000,
+        "B": 1001,
+        "C": 999
+      },
+      "share_by_replica_pct": {
+        "A": 33.3,
+        "B": 33.4,
+        "C": 33.3
+      }
+    },
+    {
+      "interface": "grpc",
+      "target_rps": 50,
+      "actual_rps": 50.0,
+      "duration_s": 60,
+      "sent": 3000,
+      "successes": 3000,
+      "failures": 0,
+      "error_rate_pct": 0.0,
+      "client_p50_ms": 3.11,
+      "client_p95_ms": 6.67,
+      "statuses": {
+        "OK": 3000
+      },
+      "answered_by_replica": {
+        "B": 1000,
+        "C": 1000,
+        "A": 1000
+      },
+      "share_by_replica_pct": {
+        "A": 33.3,
+        "B": 33.3,
+        "C": 33.3
+      }
+    }
+  ]
+}
