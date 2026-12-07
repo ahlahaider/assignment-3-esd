@@ -1,0 +1,57 @@
+== loadgen (client side): envoy config weighted, python loadgen.py --label d1-weighted ==
+run d1-weighted-020921   2026-12-07T21:09:21+00:00 -> 2026-12-07T21:10:21+00:00
+
+[HTTP]  target 50 req/s, actual 50.0 req/s
+  sent 3000   successes 3000   failures 0   error rate 0.0%
+  client p50 4.99 ms   client p95 9.69 ms
+  statuses: {'200': 3000}
+  answered by replica: {'A': 1499, 'B': 752, 'C': 749}   share %: {'A': 50.0, 'B': 25.1, 'C': 25.0}
+
+[GRPC]  target 50 req/s, actual 50.0 req/s
+  sent 3000   successes 3000   failures 0   error rate 0.0%
+  client p50 3.49 ms   client p95 7.58 ms
+  statuses: {'OK': 3000}
+  answered by replica: {'A': 1500, 'B': 750, 'C': 750}   share %: {'A': 50.0, 'B': 25.0, 'C': 25.0}
+
+== server side (prometheus) + envoy access logs (elasticsearch) ==
+run d1-weighted-020921  window 70s ending 2026-12-07T21:10:31+00:00
+
+[HTTP] server side (prometheus)
+  requests       A=1526.023   B=766.781   C=781.846
+  p50_ms         A=1.677   B=1.706   C=1.660
+  p95_ms         A=4.446   B=4.227   C=4.156
+  avg_in_flight  A=0.039   B=0.019   C=0.019
+  envoy access logs in elasticsearch: 3000 events, by replica {'A': 1499, 'B': 752, 'C': 749}, share % {'A': 50.0, 'B': 25.1, 'C': 25.0}
+
+[GRPC] server side (prometheus)
+  requests       A=1524.947   B=765.704   C=782.923
+  p50_ms         A=0.720   B=0.642   C=0.631
+  p95_ms         A=2.422   B=2.274   C=2.246
+  avg_in_flight  A=0.021   B=0.009   C=0.009
+  envoy access logs in elasticsearch: 3000 events, by replica {'A': 1500, 'B': 750, 'C': 750}, share % {'A': 50.0, 'B': 25.0, 'C': 25.0}
+
+== envoy endpoints after the run (curl localhost:9901/clusters) ==
+grpc_replicas::172.20.0.9:50051::rq_total::3000
+grpc_replicas::172.20.0.9:50051::hostname::a3-app-1
+grpc_replicas::172.20.0.9:50051::health_flags::healthy
+grpc_replicas::172.20.0.9:50051::weight::2
+grpc_replicas::172.20.0.4:50051::rq_total::1500
+grpc_replicas::172.20.0.4:50051::hostname::a3-app-2
+grpc_replicas::172.20.0.4:50051::health_flags::healthy
+grpc_replicas::172.20.0.4:50051::weight::1
+grpc_replicas::172.20.0.8:50051::rq_total::1500
+grpc_replicas::172.20.0.8:50051::hostname::a3-app-3
+grpc_replicas::172.20.0.8:50051::health_flags::healthy
+grpc_replicas::172.20.0.8:50051::weight::1
+http_replicas::172.20.0.9:8000::rq_total::3000
+http_replicas::172.20.0.9:8000::hostname::a3-app-1
+http_replicas::172.20.0.9:8000::health_flags::healthy
+http_replicas::172.20.0.9:8000::weight::2
+http_replicas::172.20.0.4:8000::rq_total::1501
+http_replicas::172.20.0.4:8000::hostname::a3-app-2
+http_replicas::172.20.0.4:8000::health_flags::healthy
+http_replicas::172.20.0.4:8000::weight::1
+http_replicas::172.20.0.8:8000::rq_total::1499
+http_replicas::172.20.0.8:8000::hostname::a3-app-3
+http_replicas::172.20.0.8:8000::health_flags::healthy
+http_replicas::172.20.0.8:8000::weight::1
