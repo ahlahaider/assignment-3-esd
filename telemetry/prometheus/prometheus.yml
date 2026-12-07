@@ -1,0 +1,22 @@
+global:
+  scrape_interval: 5s
+
+scrape_configs:
+  # every replica is scraped DIRECTLY by its container name (not through envoy),
+  # so each one is seen even when envoy sends it no traffic.
+  # http and grpc metrics come from the same /metrics on port 8000.
+  # prometheus adds the replica label here, so the app code needs no replica label.
+  - job_name: 'ticket-app'
+    static_configs:
+      - targets: ['a3-app-1:8000']
+        labels: { replica: 'A' }
+      - targets: ['a3-app-2:8000']
+        labels: { replica: 'B' }
+      - targets: ['a3-app-3:8000']
+        labels: { replica: 'C' }
+
+  # envoy's own metrics (requests per cluster, active requests, healthy hosts)
+  - job_name: 'envoy'
+    metrics_path: /stats/prometheus
+    static_configs:
+      - targets: ['envoy:9901']

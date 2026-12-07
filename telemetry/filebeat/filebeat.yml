@@ -1,0 +1,25 @@
+filebeat.inputs:
+  - type: container
+    paths:
+      - /var/lib/docker/containers/*/*.log
+
+processors:
+  - add_docker_metadata:
+      host: "unix:///var/run/docker.sock"
+  # only keep logs from the three app replicas (a3-app-1/2/3) and envoy (a3-envoy-1)
+  - drop_event:
+      when:
+        not:
+          regexp:
+            container.name: "^a3-(app|envoy)-[0-9]+$"
+
+  # app lines and envoy access-log lines are json: turn them into fields
+  # (request_id, replica, api, ...). envoy's plain-text startup lines are kept as they are
+  - decode_json_fields:
+      fields: ["message"]
+      target: ""
+      overwrite_keys: true
+      add_error_key: false
+
+output.elasticsearch:
+  hosts: ["http://elasticsearch:9200"]
