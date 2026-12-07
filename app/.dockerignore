@@ -1,0 +1,4 @@
+__pycache__
+*.db
+*.db-*
+booking_pb2*.py
