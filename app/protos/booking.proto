@@ -1,0 +1,47 @@
+// booking.proto
+// the "contract" for the grpc booking service.
+// both the server and the client are generated from this one file, so they
+// always agree on the field names and types.
+//
+// generate python code (run from the project root):
+//   python -m grpc_tools.protoc -I app/protos --python_out=clients --grpc_python_out=clients app/protos/booking.proto
+
+syntax = "proto3";
+
+package booking.v1;
+
+service BookingService {
+  // book seats for one event. same rules as POST /events/{event_id}/bookings (from a2)
+  rpc BookTicket (BookTicketRequest) returns (BookTicketResponse);
+
+  // new in a3: read one event. same as GET /events/{event_id}.
+  // read-only, so it is used as the load-balancing test traffic
+  // (sending bookings at a fixed rate would sell out the events in seconds)
+  rpc GetEvent (GetEventRequest) returns (GetEventResponse);
+}
+
+message BookTicketRequest {
+  int32 event_id = 1;
+  int32 seats = 2;             // 1 to 10
+  string idempotency_key = 3;  // optional: reuse it on retries so seats are never booked twice
+}
+
+message BookTicketResponse {
+  int32 booking_id = 1;
+  int32 event_id = 2;
+  string event_name = 3;
+  int32 seats = 4;
+  string status = 5;           // "confirmed"
+  bool replayed = 6;           // true if this key was already used, nothing new booked
+}
+
+message GetEventRequest {
+  int32 event_id = 1;
+}
+
+message GetEventResponse {
+  int32 event_id = 1;
+  string name = 2;
+  int32 total_seats = 3;
+  int32 seats_left = 4;
+}

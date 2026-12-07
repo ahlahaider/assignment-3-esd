@@ -1,0 +1,7 @@
+fastapi==0.109.0
+uvicorn==0.27.0
+prometheus-client==0.19.0
+pydantic==2.14.3
+grpcio==1.66.1
+grpcio-tools==1.66.1
+grpcio-health-checking==1.66.1
