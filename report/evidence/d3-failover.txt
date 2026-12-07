@@ -1,0 +1,75 @@
+== loadgen (client side): envoy config health-check, B stopped +15 s, started +35 s, python loadgen.py --label d3-failover ==
+run d3-failover-021842   2026-12-07T21:18:42.006+00:00 -> 2026-12-07T21:19:42.068+00:00
+
+[HTTP]  target 50 req/s, actual 50.0 req/s
+  sent 3000   successes 2915   failures 85   error rate 2.83%
+  client p50 5.06 ms   client p95 12.24 ms
+  statuses: {'200': 2915, '503': 85}
+  answered by replica: {'A': 1176, 'B': 565, 'C': 1174, 'none': 85}   share %: {'A': 39.2, 'B': 18.8, 'C': 39.1, 'none': 2.8}
+  failures between second 14 and 19 of the run
+
+[GRPC]  target 50 req/s, actual 50.0 req/s
+  sent 3000   successes 2916   failures 84   error rate 2.8%
+  client p50 3.13 ms   client p95 8.95 ms
+  statuses: {'OK': 2916, 'UNAVAILABLE': 84}
+  answered by replica: {'A': 1175, 'B': 567, 'C': 1174, 'none': 84}   share %: {'A': 39.2, 'B': 18.9, 'C': 39.1, 'none': 2.8}
+  failures between second 14 and 19 of the run
+
+== server side (prometheus) + envoy access logs (elasticsearch) ==
+run d3-failover-021842  window 70s ending 2026-12-07T21:19:52.068000+00:00
+
+[HTTP] server side (prometheus)
+  requests       A=1220.154   B=523.417   C=1246.000
+  p50_ms         A=1.548   B=1.610   C=1.515
+  p95_ms         A=3.949   B=4.875   C=4.371
+  avg_in_flight  A=0.031   B=0.015   C=0.036
+  envoy access logs in elasticsearch: 3000 events, by replica {'(none)': 85, 'A': 1176, 'B': 565, 'C': 1174}, share % {'(none)': 2.8, 'A': 39.2, 'B': 18.8, 'C': 39.1}
+
+[GRPC] server side (prometheus)
+  requests       A=1220.154   B=522.340   C=1246.000
+  p50_ms         A=0.559   B=0.569   C=0.580
+  p95_ms         A=2.011   B=2.086   C=2.158
+  avg_in_flight  A=0.013   B=0.007   C=0.019
+  envoy access logs in elasticsearch: 3000 events, by replica {'(none)': 84, 'A': 1175, 'B': 567, 'C': 1174}, share % {'(none)': 2.8, 'A': 39.2, 'B': 18.9, 'C': 39.1}
+
+== envoy endpoints after the run (curl localhost:9901/clusters) ==
+http_replicas::172.20.0.9:8000::rq_total::1176
+http_replicas::172.20.0.9:8000::hostname::a3-app-1
+http_replicas::172.20.0.9:8000::health_flags::healthy
+http_replicas::172.20.0.9:8000::weight::1
+http_replicas::172.20.0.4:8000::rq_total::319
+http_replicas::172.20.0.4:8000::hostname::a3-app-2
+http_replicas::172.20.0.4:8000::health_flags::healthy
+http_replicas::172.20.0.4:8000::weight::1
+http_replicas::172.20.0.8:8000::rq_total::1174
+http_replicas::172.20.0.8:8000::hostname::a3-app-3
+http_replicas::172.20.0.8:8000::health_flags::healthy
+http_replicas::172.20.0.8:8000::weight::1
+grpc_replicas::172.20.0.9:50051::rq_total::1175
+grpc_replicas::172.20.0.9:50051::hostname::a3-app-1
+grpc_replicas::172.20.0.9:50051::health_flags::healthy
+grpc_replicas::172.20.0.9:50051::weight::1
+grpc_replicas::172.20.0.4:50051::rq_total::319
+grpc_replicas::172.20.0.4:50051::hostname::a3-app-2
+grpc_replicas::172.20.0.4:50051::health_flags::healthy
+grpc_replicas::172.20.0.4:50051::weight::1
+grpc_replicas::172.20.0.8:50051::rq_total::1174
+grpc_replicas::172.20.0.8:50051::hostname::a3-app-3
+grpc_replicas::172.20.0.8:50051::health_flags::healthy
+grpc_replicas::172.20.0.8:50051::weight::1
+
+== envoy access logs for the failed requests (elasticsearch: service_name envoy, request_id prefix d3-failover-021842-, response_flags not '-') ==
+[http] failed requests in envoy log: 85
+  flags          {'UF': 85}
+  code           {503: 85}
+  grpc_status    {}
+  upstream_host  {'172.20.0.4:8000': 85}
+  envoy_duration_ms p10/p50/p90 {'10.0': 20, '50.0': 462, '90.0': 1000}
+  example: {"api": "http", "request_id": "d3-failover-021842-http-866", "replica": null, "response_flags": "UF", "envoy_duration_ms": 401, "upstream_host": "172.20.0.4:8000", "time": "2026-12-07T21:18:59.379Z", "response_code": 503}
+[grpc] failed requests in envoy log: 84
+  flags          {'UF': 84}
+  code           {200: 84}
+  grpc_status    {'Unavailable': 84}
+  upstream_host  {'172.20.0.4:50051': 84}
+  envoy_duration_ms p10/p50/p90 {'10.0': 58, '50.0': 521, '90.0': 941}
+  example: {"response_code": 200, "upstream_host": "172.20.0.4:50051", "replica": null, "grpc_status": "Unavailable", "time": "2026-12-07T21:19:00.254Z", "response_flags": "UF", "request_id": "d3-failover-021842-grpc-909", "envoy_duration_ms": 40, "api": "grpc"}

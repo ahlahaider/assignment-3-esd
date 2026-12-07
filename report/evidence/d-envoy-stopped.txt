@@ -1,0 +1,18 @@
+== what happens when envoy stops (replicas keep running) ==
+$ docker stop a3-envoy-1
+a3-envoy-1
+$ curl -s -o /dev/null -w '%{http_code}' localhost:10000/events/1
+000 (curl exit code 7 = could not connect)
+$ python clients/grpc_client.py get --event-id 1
+calling GetEvent via localhost:10001  request_id=3743abbc-4be0-43b9-be8f-3d61ed18f6c7
+grpc status: UNAVAILABLE   answered by replica: ?
+details: failed to connect to all addresses; last error: UNKNOWN: ipv4:127.0.0.1:10001: Failed to connect to remote host: Connection refused   error-code: -
+$ docker exec a3-app-1 ... GET http://localhost:8000/health   (replica A itself is fine)
+{"status":"ok","replica":"A"}
+$ prometheus targets
+  envoy http://envoy:9901/stats/prometheus down
+  ticket-app http://a3-app-3:8000/metrics up
+  ticket-app http://a3-app-1:8000/metrics up
+  ticket-app http://a3-app-2:8000/metrics up
+$ docker start a3-envoy-1
+a3-envoy-1
