@@ -1,0 +1,11 @@
+# host-side dependencies for the python clients and the tests.
+# install with:  pip install -r clients/requirements.txt
+#
+# booking_pb2*.py in this folder were generated with grpcio-tools 1.85.1,
+# so the client needs at least these versions at runtime.
+grpcio==1.85.1
+grpcio-tools==1.85.1
+protobuf==7.36.2
+requests==2.31.0
+httpx==0.28.1
+pytest==7.4.4
